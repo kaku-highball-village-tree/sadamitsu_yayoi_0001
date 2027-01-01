@@ -181,13 +181,21 @@ def create_step0001_tsv(pszInputTsvPath: str) -> str:
                     lineterminator="\r\n",
                     quoting=csv.QUOTE_MINIMAL,
                 )
-                for arrRow in objReader:
+                for iRow, arrRow in enumerate(objReader):
                     arrNormalizedRow = [
                         pszValue.translate(PARENTHESIS_TRANSLATION_TABLE)
                         .replace(" ", "")
                         .replace("　", "")
                         for pszValue in arrRow
                     ]
+                    if iRow == 0:
+                        arrNormalizedRow = [
+                            {
+                                "仕入先名(漢字)１": "仕入先名(漢字１)",
+                                "仕入先名(漢字)２": "仕入先名(漢字２)",
+                            }.get(pszValue, pszValue)
+                            for pszValue in arrNormalizedRow
+                        ]
                     objWriter.writerow(arrNormalizedRow)
     except (OSError, UnicodeError, csv.Error) as objException:
         raise ConversionError(
