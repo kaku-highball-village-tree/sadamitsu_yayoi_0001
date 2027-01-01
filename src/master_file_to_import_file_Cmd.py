@@ -4,6 +4,7 @@
 import argparse
 import csv
 import os
+import shutil
 import sys
 import tempfile
 import unicodedata
@@ -204,6 +205,25 @@ def create_step0001_tsv(pszInputTsvPath: str) -> str:
         ) from objException
 
     return pszOutputPath
+
+
+def copy_step0001_tsv_to_step0002(pszStep0001TsvPath: str) -> str:
+    """step0001 TSVと同じ内容のstep0002 TSVを作成します。"""
+    pszStep0001TsvPath = os.path.abspath(pszStep0001TsvPath)
+    pszDirectory, pszFileName = os.path.split(pszStep0001TsvPath)
+    if not pszFileName.startswith("step0001_") or not pszFileName.lower().endswith(".tsv"):
+        raise ConversionError("step0001 TSVのファイル名が不正です: " + pszFileName)
+    pszStep0002TsvPath = os.path.join(
+        pszDirectory, "step0002_" + pszFileName[len("step0001_"):]
+    )
+    try:
+        shutil.copyfile(pszStep0001TsvPath, pszStep0002TsvPath)
+    except OSError as objException:
+        raise ConversionError(
+            "step0001 TSVと同内容のstep0002 TSVの作成に失敗しました: "
+            + str(objException)
+        ) from objException
+    return pszStep0002TsvPath
 
 
 def create_step0001_excel_file(pszStep0001TsvPath: str) -> str:
@@ -1104,6 +1124,10 @@ def main() -> int:
             lambda: create_step0001_excel_file(pszStep0001Path),
             "step0001 Excel作成", objArgs.input_csv_path, arrLogNotices,
         )
+        pszStep0002CopyPath = run_with_error_log(
+            lambda: copy_step0001_tsv_to_step0002(pszStep0001Path),
+            "step0001同内容step0002 TSV作成", pszStep0001Path, arrLogNotices,
+        )
         objProductClassificationResult = create_product_classification_step0002_if_ready(
             pszStep0001Path
         )
@@ -1146,6 +1170,7 @@ def main() -> int:
     print("TSVを作成しました: " + pszOutputPath)
     print("step0001 TSVを作成しました: " + pszStep0001Path)
     print("step0001 Excelファイルを作成しました: " + pszStep0001ExcelPath)
+    print("step0001と同内容のstep0002 TSVを作成しました: " + pszStep0002CopyPath)
     if objProductClassificationResult:
         for pszCreatedPath in objProductClassificationResult:
             if pszCreatedPath:
