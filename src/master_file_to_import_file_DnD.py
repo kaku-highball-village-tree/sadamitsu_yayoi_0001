@@ -429,14 +429,10 @@ def _create_step0002_tsv(
     pszDirectory, pszFileName = os.path.split(pszPriceTsvPath)
     if pszFileName.startswith("step0001_"):
         pszFileName = pszFileName[len("step0001_") :]
-    if bNameInsertedOnly:
-        pszPriceMasterPrefix = "得意先別商品売上単価マスタ"
-        if pszFileName.startswith(pszPriceMasterPrefix):
-            pszFileName = (
-                pszPriceMasterPrefix
-                + "_名挿入"
-                + pszFileName[len(pszPriceMasterPrefix) :]
-            )
+    pszPriceMasterPrefix = "得意先別商品売上単価マスタ"
+    if pszFileName.startswith(pszPriceMasterPrefix):
+        pszName = "得意先名商品名挿入" if bNameInsertedOnly else "得意先名商品名漢字カナ挿入"
+        pszFileName = pszPriceMasterPrefix + "_" + pszName + pszFileName[len(pszPriceMasterPrefix) :]
     pszOutputPath = os.path.join(pszDirectory, "step0002_" + pszFileName)
 
     try:
@@ -558,14 +554,10 @@ def _create_supplier_step0002_tsv(
     pszDirectory, pszFileName = os.path.split(pszPriceTsvPath)
     if pszFileName.startswith("step0001_"):
         pszFileName = pszFileName[len("step0001_") :]
-    if bNameInsertedOnly:
-        pszPriceMasterPrefix = "仕入先別商品単価マスタ"
-        if pszFileName.startswith(pszPriceMasterPrefix):
-            pszFileName = (
-                pszPriceMasterPrefix
-                + "_名挿入"
-                + pszFileName[len(pszPriceMasterPrefix) :]
-            )
+    pszPriceMasterPrefix = "仕入先別商品単価マスタ"
+    if pszFileName.startswith(pszPriceMasterPrefix):
+        pszName = "仕入先名商品名挿入" if bNameInsertedOnly else "仕入先名商品名漢字カナ挿入"
+        pszFileName = pszPriceMasterPrefix + "_" + pszName + pszFileName[len(pszPriceMasterPrefix) :]
     pszOutputPath = os.path.join(pszDirectory, "step0002_" + pszFileName)
 
     try:
