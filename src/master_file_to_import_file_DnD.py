@@ -245,6 +245,132 @@ def create_step0001_excel_file(pszStep0001TsvPath: str) -> str:
     return pszExcelPath
 
 
+def create_product_classification_step0002_if_ready(pszStep0001Path: str):
+    """商品マスタと商品分類マスタが揃った場合に分類名を挿入します。"""
+    pszDirectory, pszFileName = os.path.split(os.path.abspath(pszStep0001Path))
+    pszClassPrefix = "step0001_商品分類マスタ"
+    if pszFileName.startswith(PRODUCT_MASTER_STEP0001_PREFIX):
+        pszSuffix = pszFileName[len(PRODUCT_MASTER_STEP0001_PREFIX):]
+    elif pszFileName.startswith(pszClassPrefix):
+        pszSuffix = pszFileName[len(pszClassPrefix):]
+    else:
+        return None
+    if not pszSuffix.lower().endswith(".tsv"):
+        return None
+    pszProductPath = os.path.join(pszDirectory, PRODUCT_MASTER_STEP0001_PREFIX + pszSuffix)
+    pszClassPath = os.path.join(pszDirectory, pszClassPrefix + pszSuffix)
+    if not (os.path.isfile(pszProductPath) and os.path.isfile(pszClassPath)):
+        return None
+
+    pszBase = os.path.join(pszDirectory, "step0002_商品マスタ_商品分類挿入" + pszSuffix[:-4])
+    pszTsvPath, pszExcelPath = pszBase + ".tsv", pszBase + ".xlsx"
+    pszWarningPath, pszErrorPath = pszBase + "_warning.txt", pszBase + "_error.txt"
+    arrPrevious = [pszPath for pszPath in (pszTsvPath, pszExcelPath) if os.path.exists(pszPath)]
+    if arrPrevious:
+        pszBackupRoot = os.path.join(pszDirectory, "backup")
+        pszStamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+        pszBackup = os.path.join(pszBackupRoot, pszStamp)
+        iSequence = 2
+        while os.path.exists(pszBackup):
+            pszBackup = os.path.join(pszBackupRoot, pszStamp + "_" + str(iSequence))
+            iSequence += 1
+        try:
+            os.makedirs(pszBackup)
+            arrMoved = []
+            for pszPath in arrPrevious:
+                pszDestination = os.path.join(pszBackup, os.path.basename(pszPath))
+                os.replace(pszPath, pszDestination)
+                arrMoved.append((pszPath, pszDestination))
+        except OSError as objException:
+            for pszOriginal, pszDestination in reversed(locals().get("arrMoved", [])):
+                os.replace(pszDestination, pszOriginal)
+            with open(pszErrorPath, "w", encoding="utf-8") as objLog:
+                objLog.write("商品分類挿入ファイルの退避に失敗しました: " + str(objException) + "\n")
+            raise ConversionError("商品分類挿入ファイルの退避に失敗しました: " + str(objException)) from objException
+    for pszPath in (pszWarningPath, pszErrorPath):
+        try:
+            if os.path.exists(pszPath):
+                os.remove(pszPath)
+        except OSError as objException:
+            raise ConversionError("古いログの削除に失敗しました: " + str(objException)) from objException
+
+    def write_log(pszPath, arrMessages):
+        with open(pszPath, "w", encoding="utf-8", newline="") as objOutput:
+            objOutput.write("\r\n".join(arrMessages) + "\r\n")
+
+    try:
+        with open(pszProductPath, "r", encoding="utf-8", newline="") as objInput:
+            arrProducts = list(csv.reader(objInput, delimiter="\t"))
+        with open(pszClassPath, "r", encoding="utf-8", newline="") as objInput:
+            arrClasses = list(csv.reader(objInput, delimiter="\t"))
+        arrProductHeaders = arrProducts[0] if arrProducts else []
+        arrClassHeaders = arrClasses[0] if arrClasses else []
+        arrCodeHeaders = ["分類コ－ド" + chr(ord("１") + i - 1) for i in range(1, 7)]
+        arrErrors = []
+        for pszPath, arrHeaders, arrRequired in (
+            (pszProductPath, arrProductHeaders, arrCodeHeaders),
+            (pszClassPath, arrClassHeaders, ["分類区分", "分類コ－ド", "分類名"]),
+        ):
+            arrMissing = [pszHeader for pszHeader in arrRequired if pszHeader not in arrHeaders]
+            if arrMissing:
+                arrErrors.append(os.path.basename(pszPath) + " 必須ヘッダー不足: " + ", ".join(arrMissing))
+        if not arrErrors:
+            iCategory = arrClassHeaders.index("分類区分")
+            iCode = arrClassHeaders.index("分類コ－ド")
+            iName = arrClassHeaders.index("分類名")
+            objLookup = {}
+            for iRow, arrRow in enumerate(arrClasses[1:], 2):
+                objKey = (arrRow[iCategory] if iCategory < len(arrRow) else "",
+                          arrRow[iCode] if iCode < len(arrRow) else "")
+                objLookup.setdefault(objKey, []).append((iRow, arrRow[iName] if iName < len(arrRow) else ""))
+            for objKey, arrMatches in objLookup.items():
+                if len(arrMatches) > 1:
+                    arrErrors.append("分類区分=" + objKey[0] + " 分類コ－ド=" + objKey[1]
+                                     + " 重複行=" + ", ".join(str(iRow) + "(" + pszName + ")" for iRow, pszName in arrMatches))
+        if arrErrors:
+            write_log(pszErrorPath, ["商品分類挿入エラー", *arrErrors])
+            raise ConversionError("商品分類挿入を停止しました。詳細: " + pszErrorPath)
+
+        arrWarnings = []
+        arrOutput = []
+        arrIndexes = [arrProductHeaders.index(pszHeader) for pszHeader in arrCodeHeaders]
+        for iRow, arrRow in enumerate(arrProducts):
+            arrNew = []
+            for iColumn, pszValue in enumerate(arrRow):
+                arrNew.append(pszValue)
+                if iColumn in arrIndexes:
+                    iCategoryNumber = arrIndexes.index(iColumn) + 1
+                    if iRow == 0:
+                        arrNew.append("分類名" + chr(ord("１") + iCategoryNumber - 1))
+                        continue
+                    pszReason = ""
+                    if pszValue == "":
+                        pszReason = "分類コードが空欄"
+                    elif pszValue == "0":
+                        pszReason = "分類コードが0"
+                    else:
+                        arrMatch = objLookup.get((str(iCategoryNumber), pszValue))
+                        if arrMatch is None:
+                            pszReason = "分類コードが未登録"
+                        elif arrMatch[0][1] == "":
+                            pszReason = "分類名が空欄"
+                    arrNew.append("" if pszReason else arrMatch[0][1])
+                    if pszReason:
+                        arrWarnings.append("行=" + str(iRow + 1) + " セル=" + get_column_letter(iColumn + 1)
+                                           + str(iRow + 1) + " 分類区分=" + str(iCategoryNumber)
+                                           + " 分類コード=" + repr(pszValue) + " 理由=" + pszReason)
+            arrOutput.append(arrNew)
+        with open(pszTsvPath, "w", encoding="utf-8", newline="") as objOutput:
+            objWriter = csv.writer(objOutput, delimiter="\t", lineterminator="\r\n", quoting=csv.QUOTE_MINIMAL)
+            objWriter.writerows(arrOutput)
+        create_step0001_excel_file(pszTsvPath)
+        if arrWarnings:
+            write_log(pszWarningPath, ["商品分類挿入警告", *arrWarnings])
+    except (OSError, UnicodeError, csv.Error, ValueError, IllegalCharacterError) as objException:
+        raise ConversionError("商品分類挿入に失敗しました: " + str(objException)) from objException
+    return pszTsvPath, pszExcelPath, pszWarningPath if arrWarnings else None
+
+
 def find_tsv_header_index(
     arrHeader: List[str], arrCandidateNames: List[str], pszInputPath: str
 ) -> int:
@@ -1230,6 +1356,32 @@ def window_proc(iWindowHandle: int, iMessage: int, iWparam: int, iLparam: int) -
                             os.path.basename(pszPath)
                             for pszPath in arrInventoryMissingPaths
                         )
+                    )
+
+        arrCheckedProductPaths = set()
+        for pszStep0001Path in arrProcessedStep0001Paths:
+            pszFileName = os.path.basename(pszStep0001Path)
+            if pszFileName.startswith(PRODUCT_MASTER_STEP0001_PREFIX):
+                pszSuffix = pszFileName[len(PRODUCT_MASTER_STEP0001_PREFIX):]
+            elif pszFileName.startswith("step0001_商品分類マスタ"):
+                pszSuffix = pszFileName[len("step0001_商品分類マスタ"):]
+            else:
+                continue
+            if pszSuffix in arrCheckedProductPaths:
+                continue
+            arrCheckedProductPaths.add(pszSuffix)
+            try:
+                objProductResult = create_product_classification_step0002_if_ready(
+                    pszStep0001Path
+                )
+            except ConversionError as objException:
+                bStep0002Error = True
+                arrStep0002Lines.append("商品分類挿入失敗: " + str(objException))
+            else:
+                if objProductResult:
+                    arrStep0002Lines.extend(
+                        "商品分類挿入作成: " + os.path.basename(pszPath)
+                        for pszPath in objProductResult if pszPath
                     )
 
         pszSummary = (
