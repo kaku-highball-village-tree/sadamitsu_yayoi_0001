@@ -700,8 +700,9 @@ def _create_inventory_step0002_tsv(
     pszDirectory, pszFileName = os.path.split(pszInventoryTsvPath)
     if pszFileName.startswith("step0001_"):
         pszFileName = pszFileName[len("step0001_") :]
-    if bNameInsertedOnly and pszFileName.startswith("在庫マスタ"):
-        pszFileName = "在庫マスタ_名挿入" + pszFileName[len("在庫マスタ") :]
+    if pszFileName.startswith("在庫マスタ"):
+        pszName = "商品名挿入" if bNameInsertedOnly else "商品名漢字カナ挿入"
+        pszFileName = "在庫マスタ_" + pszName + pszFileName[len("在庫マスタ") :]
     pszOutputPath = os.path.join(pszDirectory, "step0002_" + pszFileName)
 
     try:
