@@ -371,6 +371,89 @@ def create_customer_step0003_if_ready(pszStep0001Path: str):
     return tuple(pszPath for pszPath, _ in arrOutputs)
 
 
+def create_supplier_step0003_if_ready(pszStep0001Path: str):
+    """本社の仕入先コードに一致する行を4種類のstep0003 TSVへ出力します。"""
+    pszDirectory, pszFileName = os.path.split(os.path.abspath(pszStep0001Path))
+    for pszPrefix in (SUPPLIER_MASTER_STEP0001_PREFIX, SUPPLIER_PRICE_MASTER_STEP0001_PREFIX):
+        if pszFileName.startswith(pszPrefix):
+            pszSuffix = pszFileName[len(pszPrefix):]
+            break
+    else:
+        return None
+    if not pszSuffix.lower().endswith(".tsv"):
+        return None
+
+    pszHeadOfficePath = os.path.join(
+        os.path.dirname(os.path.abspath(__file__)), "本社_仕入先マスタ" + pszSuffix
+    )
+    arrSourcePaths = [
+        os.path.join(pszDirectory, "step0002_" + pszName + pszSuffix)
+        for pszName in (
+            "仕入先マスタ",
+            "仕入先別商品単価マスタ",
+            "仕入先別商品単価マスタ_仕入先名商品名挿入",
+            "仕入先別商品単価マスタ_仕入先名商品名漢字カナ挿入",
+        )
+    ]
+    arrMissingPaths = [
+        pszPath for pszPath in [pszHeadOfficePath, *arrSourcePaths]
+        if not os.path.isfile(pszPath)
+    ]
+    if arrMissingPaths:
+        pszErrorPath = os.path.join(
+            pszDirectory,
+            "step0003_仕入先マスタ" + os.path.splitext(pszSuffix)[0] + "_error.txt",
+        )
+        try:
+            with open(pszErrorPath, "w", encoding="utf-8", newline="") as objError:
+                objError.write("仕入先マスタstep0003の作成に必要なファイルが不足しています。\n")
+                for pszPath in arrMissingPaths:
+                    objError.write("不足: " + pszPath + "\n")
+        except (OSError, UnicodeError) as objException:
+            raise ConversionError(
+                "仕入先マスタstep0003のエラーログを書き込めません: " + str(objException)
+            ) from objException
+        raise ConversionError(
+            "仕入先マスタstep0003の作成に必要なファイルが不足しています: "
+            + ", ".join(arrMissingPaths) + " (エラー記録: " + pszErrorPath + ")"
+        )
+
+    try:
+        with open(pszHeadOfficePath, "r", encoding="utf-8", newline="") as objInput:
+            objReader = csv.reader(objInput, delimiter="\t")
+            arrHeader = next(objReader, [])
+            iCode = find_tsv_header_index(arrHeader, ["仕入先コード"], pszHeadOfficePath)
+            objCodes = {arrRow[iCode] for arrRow in objReader if iCode < len(arrRow)}
+        arrOutputs = []
+        for pszSourcePath in arrSourcePaths:
+            with open(pszSourcePath, "r", encoding="utf-8", newline="") as objInput:
+                objReader = csv.reader(objInput, delimiter="\t")
+                arrHeader = next(objReader, [])
+                iCode = find_tsv_header_index(arrHeader, ["仕入先コード"], pszSourcePath)
+                arrRows = [arrHeader]
+                arrRows.extend(
+                    arrRow for arrRow in objReader
+                    if iCode < len(arrRow) and arrRow[iCode] in objCodes
+                )
+            pszOutputPath = os.path.join(
+                pszDirectory,
+                os.path.basename(pszSourcePath).replace("step0002_", "step0003_", 1),
+            )
+            arrOutputs.append((pszOutputPath, arrRows))
+        for pszOutputPath, arrRows in arrOutputs:
+            with open(pszOutputPath, "w", encoding="utf-8", newline="") as objOutput:
+                objWriter = csv.writer(
+                    objOutput, delimiter="\t", lineterminator="\r\n",
+                    quoting=csv.QUOTE_MINIMAL,
+                )
+                objWriter.writerows(arrRows)
+    except (OSError, UnicodeError, csv.Error) as objException:
+        raise ConversionError(
+            "仕入先マスタstep0003の作成に失敗しました: " + str(objException)
+        ) from objException
+    return tuple(pszPath for pszPath, _ in arrOutputs)
+
+
 def create_step0001_excel_file(pszStep0001TsvPath: str) -> str:
     """step0001 TSVを同名の1シートExcelへ、値を文字列のまま出力します。"""
     pszStep0001TsvPath = os.path.abspath(pszStep0001TsvPath)
@@ -1618,6 +1701,32 @@ def window_proc(iWindowHandle: int, iMessage: int, iWparam: int, iLparam: int) -
                     arrStep0002Lines.extend(
                         "得意先マスタstep0003作成: " + os.path.basename(pszPath)
                         for pszPath in objCustomerStep0003Paths
+                    )
+
+        arrCheckedSupplierStep0003Suffixes = set()
+        for pszStep0001Path in arrProcessedStep0001Paths:
+            pszFileName = os.path.basename(pszStep0001Path)
+            for pszPrefix in (SUPPLIER_MASTER_STEP0001_PREFIX, SUPPLIER_PRICE_MASTER_STEP0001_PREFIX):
+                if pszFileName.startswith(pszPrefix):
+                    pszSuffix = pszFileName[len(pszPrefix):]
+                    break
+            else:
+                continue
+            if pszSuffix in arrCheckedSupplierStep0003Suffixes:
+                continue
+            arrCheckedSupplierStep0003Suffixes.add(pszSuffix)
+            try:
+                objSupplierStep0003Paths = create_supplier_step0003_if_ready(
+                    pszStep0001Path
+                )
+            except ConversionError as objException:
+                bStep0002Error = True
+                arrStep0002Lines.append("仕入先マスタstep0003作成失敗: " + str(objException))
+            else:
+                if objSupplierStep0003Paths:
+                    arrStep0002Lines.extend(
+                        "仕入先マスタstep0003作成: " + os.path.basename(pszPath)
+                        for pszPath in objSupplierStep0003Paths
                     )
 
         pszSummary = (
