@@ -321,6 +321,16 @@ def create_step0001_excel_file(pszStep0001TsvPath: str) -> str:
     return pszExcelPath
 
 
+def create_product_step0003_excel_files(arrStep0003TsvPaths: Tuple[str, str]) -> Tuple[str, str]:
+    """2種類の商品マスタstep0003 TSVを同名のExcelファイルに変換します。"""
+    arrExcelPaths = []
+    for pszTsvPath in arrStep0003TsvPaths:
+        if not os.path.isfile(pszTsvPath):
+            raise ConversionError("商品マスタstep0003 TSVが見つかりません: " + pszTsvPath)
+        arrExcelPaths.append(create_step0001_excel_file(pszTsvPath))
+    return tuple(arrExcelPaths)
+
+
 def create_product_classification_step0002_if_ready(pszStep0001Path: str):
     """商品マスタと商品分類マスタが揃った場合に分類名を挿入します。"""
     pszDirectory, pszFileName = os.path.split(os.path.abspath(pszStep0001Path))
@@ -1224,6 +1234,12 @@ def main() -> int:
             lambda: create_product_step0003_if_ready(pszStep0001Path),
             "商品マスタstep0003 TSV作成", pszStep0001Path, arrLogNotices,
         )
+        objStep0003ExcelPaths = None
+        if objStep0003Paths:
+            objStep0003ExcelPaths = run_with_error_log(
+                lambda: create_product_step0003_excel_files(objStep0003Paths),
+                "商品マスタstep0003 Excel作成", pszStep0001Path, arrLogNotices,
+            )
     except ConversionError as objException:
         print("エラー: " + str(objException), file=sys.stderr)
         for pszCategory, pszNotice in arrLogNotices:
@@ -1237,6 +1253,8 @@ def main() -> int:
     if objStep0003Paths:
         for pszCreatedPath in objStep0003Paths:
             print("商品マスタstep0003 TSVを作成しました: " + pszCreatedPath)
+        for pszCreatedPath in objStep0003ExcelPaths:
+            print("商品マスタstep0003 Excelを作成しました: " + pszCreatedPath)
     elif arrStep0003MissingPaths:
         print("商品マスタstep0003 TSVは未作成です。不足ファイル:")
         for pszMissingPath in arrStep0003MissingPaths:
