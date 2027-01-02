@@ -229,6 +229,65 @@ def copy_step0001_tsv_to_step0002(pszStep0001TsvPath: str) -> str:
     return pszStep0002TsvPath
 
 
+def create_product_step0003_if_ready(pszStep0001Path: str):
+    """本社の商品コードに一致する商品を2種類のstep0003 TSVへ出力します。"""
+    pszDirectory, pszFileName = os.path.split(os.path.abspath(pszStep0001Path))
+    for pszPrefix in ("step0001_商品マスタ", "step0001_商品分類マスタ"):
+        if pszFileName.startswith(pszPrefix):
+            pszSuffix = pszFileName[len(pszPrefix):]
+            break
+    else:
+        return None, []
+    if not pszSuffix.lower().endswith(".tsv"):
+        return None, []
+    pszHeadOfficePath = os.path.join(
+        os.path.dirname(os.path.abspath(__file__)), "本社_商品マスタ" + pszSuffix
+    )
+    arrSourcePaths = [
+        os.path.join(pszDirectory, "step0002_商品マスタ" + pszSuffix),
+        os.path.join(pszDirectory, "step0002_商品マスタ_商品分類挿入" + pszSuffix),
+    ]
+    arrMissingPaths = [
+        pszPath for pszPath in [pszHeadOfficePath, *arrSourcePaths]
+        if not os.path.isfile(pszPath)
+    ]
+    if arrMissingPaths:
+        return None, arrMissingPaths
+
+    try:
+        with open(pszHeadOfficePath, "r", encoding="utf-8", newline="") as objInput:
+            objReader = csv.reader(objInput, delimiter="\t")
+            arrHeader = next(objReader, [])
+            iCode = find_tsv_header_index(arrHeader, ["商品コ－ド"], pszHeadOfficePath)
+            objCodes = {arrRow[iCode] for arrRow in objReader if iCode < len(arrRow)}
+        arrOutputs = []
+        for pszSourcePath in arrSourcePaths:
+            with open(pszSourcePath, "r", encoding="utf-8", newline="") as objInput:
+                objReader = csv.reader(objInput, delimiter="\t")
+                arrHeader = next(objReader, [])
+                iCode = find_tsv_header_index(arrHeader, ["商品コ－ド"], pszSourcePath)
+                arrRows = [arrHeader]
+                arrRows.extend(
+                    arrRow for arrRow in objReader
+                    if iCode < len(arrRow) and arrRow[iCode] in objCodes
+                )
+            pszOutputPath = os.path.join(
+                pszDirectory,
+                os.path.basename(pszSourcePath).replace("step0002_", "step0003_", 1),
+            )
+            arrOutputs.append((pszOutputPath, arrRows))
+        for pszOutputPath, arrRows in arrOutputs:
+            with open(pszOutputPath, "w", encoding="utf-8", newline="") as objOutput:
+                objWriter = csv.writer(
+                    objOutput, delimiter="\t", lineterminator="\r\n",
+                    quoting=csv.QUOTE_MINIMAL,
+                )
+                objWriter.writerows(arrRows)
+    except (OSError, UnicodeError, csv.Error) as objException:
+        raise ConversionError("商品マスタstep0003の作成に失敗しました: " + str(objException)) from objException
+    return tuple(pszPath for pszPath, _ in arrOutputs), []
+
+
 def create_step0001_excel_file(pszStep0001TsvPath: str) -> str:
     """step0001 TSVを同名の1シートExcelへ、値を文字列のまま出力します。"""
     pszStep0001TsvPath = os.path.abspath(pszStep0001TsvPath)
@@ -1401,6 +1460,37 @@ def window_proc(iWindowHandle: int, iMessage: int, iWparam: int, iLparam: int) -
                     arrStep0002Lines.extend(
                         "商品分類挿入作成: " + os.path.basename(pszPath)
                         for pszPath in objProductResult if pszPath
+                    )
+
+        arrCheckedStep0003Suffixes = set()
+        for pszStep0001Path in arrProcessedStep0001Paths:
+            pszFileName = os.path.basename(pszStep0001Path)
+            for pszPrefix in ("step0001_商品マスタ", "step0001_商品分類マスタ"):
+                if pszFileName.startswith(pszPrefix):
+                    pszSuffix = pszFileName[len(pszPrefix):]
+                    break
+            else:
+                continue
+            if pszSuffix in arrCheckedStep0003Suffixes:
+                continue
+            arrCheckedStep0003Suffixes.add(pszSuffix)
+            try:
+                objStep0003Paths, arrStep0003MissingPaths = create_product_step0003_if_ready(
+                    pszStep0001Path
+                )
+            except ConversionError as objException:
+                bStep0002Error = True
+                arrStep0002Lines.append("商品マスタstep0003作成失敗: " + str(objException))
+            else:
+                if objStep0003Paths:
+                    arrStep0002Lines.extend(
+                        "商品マスタstep0003作成: " + os.path.basename(pszPath)
+                        for pszPath in objStep0003Paths
+                    )
+                elif arrStep0003MissingPaths:
+                    arrStep0002Lines.append(
+                        "商品マスタstep0003未作成（必要なファイルが不足）:\n  "
+                        + "\n  ".join(arrStep0003MissingPaths)
                     )
 
         pszSummary = (

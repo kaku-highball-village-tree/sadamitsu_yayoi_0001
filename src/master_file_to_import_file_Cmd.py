@@ -226,6 +226,65 @@ def copy_step0001_tsv_to_step0002(pszStep0001TsvPath: str) -> str:
     return pszStep0002TsvPath
 
 
+def create_product_step0003_if_ready(pszStep0001Path: str):
+    """本社の商品コードに一致する商品を2種類のstep0003 TSVへ出力します。"""
+    pszDirectory, pszFileName = os.path.split(os.path.abspath(pszStep0001Path))
+    for pszPrefix in ("step0001_商品マスタ", "step0001_商品分類マスタ"):
+        if pszFileName.startswith(pszPrefix):
+            pszSuffix = pszFileName[len(pszPrefix):]
+            break
+    else:
+        return None, []
+    if not pszSuffix.lower().endswith(".tsv"):
+        return None, []
+    pszHeadOfficePath = os.path.join(
+        os.path.dirname(os.path.abspath(__file__)), "本社_商品マスタ" + pszSuffix
+    )
+    arrSourcePaths = [
+        os.path.join(pszDirectory, "step0002_商品マスタ" + pszSuffix),
+        os.path.join(pszDirectory, "step0002_商品マスタ_商品分類挿入" + pszSuffix),
+    ]
+    arrMissingPaths = [
+        pszPath for pszPath in [pszHeadOfficePath, *arrSourcePaths]
+        if not os.path.isfile(pszPath)
+    ]
+    if arrMissingPaths:
+        return None, arrMissingPaths
+
+    try:
+        with open(pszHeadOfficePath, "r", encoding="utf-8", newline="") as objInput:
+            objReader = csv.reader(objInput, delimiter="\t")
+            arrHeader = next(objReader, [])
+            iCode = find_tsv_header_index(arrHeader, ["商品コ－ド"], pszHeadOfficePath)
+            objCodes = {arrRow[iCode] for arrRow in objReader if iCode < len(arrRow)}
+        arrOutputs = []
+        for pszSourcePath in arrSourcePaths:
+            with open(pszSourcePath, "r", encoding="utf-8", newline="") as objInput:
+                objReader = csv.reader(objInput, delimiter="\t")
+                arrHeader = next(objReader, [])
+                iCode = find_tsv_header_index(arrHeader, ["商品コ－ド"], pszSourcePath)
+                arrRows = [arrHeader]
+                arrRows.extend(
+                    arrRow for arrRow in objReader
+                    if iCode < len(arrRow) and arrRow[iCode] in objCodes
+                )
+            pszOutputPath = os.path.join(
+                pszDirectory,
+                os.path.basename(pszSourcePath).replace("step0002_", "step0003_", 1),
+            )
+            arrOutputs.append((pszOutputPath, arrRows))
+        for pszOutputPath, arrRows in arrOutputs:
+            with open(pszOutputPath, "w", encoding="utf-8", newline="") as objOutput:
+                objWriter = csv.writer(
+                    objOutput, delimiter="\t", lineterminator="\r\n",
+                    quoting=csv.QUOTE_MINIMAL,
+                )
+                objWriter.writerows(arrRows)
+    except (OSError, UnicodeError, csv.Error) as objException:
+        raise ConversionError("商品マスタstep0003の作成に失敗しました: " + str(objException)) from objException
+    return tuple(pszPath for pszPath, _ in arrOutputs), []
+
+
 def create_step0001_excel_file(pszStep0001TsvPath: str) -> str:
     """step0001 TSVを同名の1シートExcelへ、値を文字列のまま出力します。"""
     pszStep0001TsvPath = os.path.abspath(pszStep0001TsvPath)
@@ -1161,6 +1220,10 @@ def main() -> int:
             "仕入先step0002・Excel作成", pszStep0001Path, arrLogNotices,
             find_step0001_supplier_master_paths(pszStep0001Path), True,
         )
+        objStep0003Paths, arrStep0003MissingPaths = run_with_error_log(
+            lambda: create_product_step0003_if_ready(pszStep0001Path),
+            "商品マスタstep0003 TSV作成", pszStep0001Path, arrLogNotices,
+        )
     except ConversionError as objException:
         print("エラー: " + str(objException), file=sys.stderr)
         for pszCategory, pszNotice in arrLogNotices:
@@ -1171,6 +1234,13 @@ def main() -> int:
     print("step0001 TSVを作成しました: " + pszStep0001Path)
     print("step0001 Excelファイルを作成しました: " + pszStep0001ExcelPath)
     print("step0001と同内容のstep0002 TSVを作成しました: " + pszStep0002CopyPath)
+    if objStep0003Paths:
+        for pszCreatedPath in objStep0003Paths:
+            print("商品マスタstep0003 TSVを作成しました: " + pszCreatedPath)
+    elif arrStep0003MissingPaths:
+        print("商品マスタstep0003 TSVは未作成です。不足ファイル:")
+        for pszMissingPath in arrStep0003MissingPaths:
+            print("  " + pszMissingPath)
     if objProductClassificationResult:
         for pszCreatedPath in objProductClassificationResult:
             if pszCreatedPath:
