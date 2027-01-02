@@ -497,6 +497,18 @@ def create_product_step0003_excel_files(arrStep0003TsvPaths: Tuple[str, str]) ->
     return tuple(arrExcelPaths)
 
 
+def create_customer_step0003_excel_files(
+    arrStep0003TsvPaths: Tuple[str, str, str, str]
+) -> Tuple[str, str, str, str]:
+    """4種類の得意先step0003 TSVを同名のExcelファイルに変換します。"""
+    arrExcelPaths = []
+    for pszTsvPath in arrStep0003TsvPaths:
+        if not os.path.isfile(pszTsvPath):
+            raise ConversionError("得意先step0003 TSVが見つかりません: " + pszTsvPath)
+        arrExcelPaths.append(create_step0001_excel_file(pszTsvPath))
+    return tuple(arrExcelPaths)
+
+
 def create_supplier_step0003_excel_files(
     arrStep0003TsvPaths: Tuple[str, str, str, str]
 ) -> Tuple[str, str, str, str]:
@@ -1419,6 +1431,12 @@ def main() -> int:
                 "商品マスタstep0003 Excel作成", pszStep0001Path, arrLogNotices,
             )
         objCustomerStep0003Paths = create_customer_step0003_if_ready(pszStep0001Path)
+        objCustomerStep0003ExcelPaths = None
+        if objCustomerStep0003Paths:
+            objCustomerStep0003ExcelPaths = run_with_error_log(
+                lambda: create_customer_step0003_excel_files(objCustomerStep0003Paths),
+                "得意先マスタstep0003 Excel作成", pszStep0001Path, arrLogNotices,
+            )
         objSupplierStep0003Paths = create_supplier_step0003_if_ready(pszStep0001Path)
         objSupplierStep0003ExcelPaths = None
         if objSupplierStep0003Paths:
@@ -1448,6 +1466,8 @@ def main() -> int:
     if objCustomerStep0003Paths:
         for pszCreatedPath in objCustomerStep0003Paths:
             print("得意先マスタstep0003 TSVを作成しました: " + pszCreatedPath)
+        for pszCreatedPath in objCustomerStep0003ExcelPaths:
+            print("得意先マスタstep0003 Excelを作成しました: " + pszCreatedPath)
     if objSupplierStep0003Paths:
         for pszCreatedPath in objSupplierStep0003Paths:
             print("仕入先マスタstep0003 TSVを作成しました: " + pszCreatedPath)

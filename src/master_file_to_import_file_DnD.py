@@ -500,6 +500,18 @@ def create_product_step0003_excel_files(arrStep0003TsvPaths: Tuple[str, str]) ->
     return tuple(arrExcelPaths)
 
 
+def create_customer_step0003_excel_files(
+    arrStep0003TsvPaths: Tuple[str, str, str, str]
+) -> Tuple[str, str, str, str]:
+    """4種類の得意先step0003 TSVを同名のExcelファイルに変換します。"""
+    arrExcelPaths = []
+    for pszTsvPath in arrStep0003TsvPaths:
+        if not os.path.isfile(pszTsvPath):
+            raise ConversionError("得意先step0003 TSVが見つかりません: " + pszTsvPath)
+        arrExcelPaths.append(create_step0001_excel_file(pszTsvPath))
+    return tuple(arrExcelPaths)
+
+
 def create_supplier_step0003_excel_files(
     arrStep0003TsvPaths: Tuple[str, str, str, str]
 ) -> Tuple[str, str, str, str]:
@@ -1705,6 +1717,10 @@ def window_proc(iWindowHandle: int, iMessage: int, iWparam: int, iLparam: int) -
                 objCustomerStep0003Paths = create_customer_step0003_if_ready(
                     pszStep0001Path
                 )
+                objCustomerStep0003ExcelPaths = (
+                    create_customer_step0003_excel_files(objCustomerStep0003Paths)
+                    if objCustomerStep0003Paths else None
+                )
             except ConversionError as objException:
                 bStep0002Error = True
                 arrStep0002Lines.append("得意先マスタstep0003作成失敗: " + str(objException))
@@ -1713,6 +1729,10 @@ def window_proc(iWindowHandle: int, iMessage: int, iWparam: int, iLparam: int) -
                     arrStep0002Lines.extend(
                         "得意先マスタstep0003作成: " + os.path.basename(pszPath)
                         for pszPath in objCustomerStep0003Paths
+                    )
+                    arrStep0002Lines.extend(
+                        "得意先マスタstep0003 Excel作成: " + os.path.basename(pszPath)
+                        for pszPath in objCustomerStep0003ExcelPaths
                     )
 
         arrCheckedSupplierStep0003Suffixes = set()
